@@ -11,7 +11,7 @@ TOKEN = os.environ.get('ACCESS_TOKEN', '')
 print(f"DEBUG: Token length: {len(TOKEN)}, starts with: {TOKEN[:10] if TOKEN else 'EMPTY'}")
 HEADERS = {'authorization': f'bearer {TOKEN}'}
 USER_NAME = os.environ['USER_NAME']
-QUERY_COUNT = {'user_getter': 0, 'follower_getter': 0, 'graph_repos_stars': 0, 'recursive_loc': 0, 'graph_commits': 0, 'loc_query': 0}
+QUERY_COUNT = {'user_getter': 0, 'follower_getter': 0, 'graph_repos_stars': 0, 'stars_rest': 0, 'recursive_loc': 0, 'graph_commits': 0, 'loc_query': 0}
 
 OWNER_ID = None
 
@@ -86,6 +86,28 @@ def graph_repos_stars(count_type, owner_affiliation, cursor=None):
             return request.json()['data']['user']['repositories']['totalCount']
         elif count_type == 'stars':
             return stars_counter(request.json()['data']['user']['repositories']['edges'])
+
+def rest_stars(username):
+    # The GraphQL stargazers count is not visible to the Actions GITHUB_TOKEN, so use REST.
+    query_count('stars_rest')
+    total_stars = 0
+    page = 1
+    while True:
+        request = requests.get(
+            f'https://api.github.com/users/{username}/repos',
+            params={'per_page': 100, 'page': page, 'type': 'owner'},
+            headers=HEADERS,
+        )
+        if request.status_code != 200:
+            raise Exception('rest_stars() has failed with a', request.status_code, request.text, QUERY_COUNT)
+        repos = request.json()
+        if not repos:
+            break
+        total_stars += sum(repo.get('stargazers_count', 0) for repo in repos)
+        if len(repos) < 100:
+            break
+        page += 1
+    return total_stars
 
 def recursive_loc(owner, repo_name, data, cache_comment, addition_total=0, deletion_total=0, my_commits=0, cursor=None):
     query_count('recursive_loc')
@@ -370,7 +392,7 @@ if __name__ == '__main__':
     total_loc, loc_time = perf_counter(loc_query, ['OWNER', 'COLLABORATOR', 'ORGANIZATION_MEMBER'], 7)
     formatter('LOC (cached)', loc_time) if total_loc[-1] else formatter('LOC (no cache)', loc_time)
     commit_data, commit_time = perf_counter(commit_counter, 7)
-    star_data, star_time = perf_counter(graph_repos_stars, 'stars', ['OWNER'])
+    star_data, star_time = perf_counter(rest_stars, USER_NAME)
     repo_data, repo_time = perf_counter(graph_repos_stars, 'repos', ['OWNER'])
     contrib_data, contrib_time = perf_counter(graph_repos_stars, 'repos', ['OWNER', 'COLLABORATOR', 'ORGANIZATION_MEMBER'])
     follower_data, follower_time = perf_counter(follower_getter, USER_NAME)
