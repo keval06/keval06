@@ -1,0 +1,42 @@
+name: Update README
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+jobs:
+  update-readme:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install requests python-dateutil lxml
+
+      - name: Create cache directory
+        run: mkdir -p cache
+
+      - name: Run today.py
+        env:
+          ACCESS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          USER_NAME: keval06
+        run: python today.py
+
+      - name: Commit and push changes
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add light_mode.svg dark_mode.svg cache/
+          git diff --staged --quiet || git commit -m "Update GitHub stats"
+          git push
